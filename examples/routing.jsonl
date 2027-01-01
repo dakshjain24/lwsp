@@ -1,0 +1,7 @@
+{"id":"cancel","group":"routing","prompt":"Route this support ticket to internal queue A, B, C, or D. Reply with one letter only.\nTicket: Please cancel my bank transfer.","answer":"A","max_tokens":1}
+{"id":"activate","group":"routing","prompt":"Route this support ticket to internal queue A, B, C, or D. Reply with one letter only.\nTicket: How do I activate my new card?","answer":"B","max_tokens":1}
+{"id":"fee","group":"routing","prompt":"Route this support ticket to internal queue A, B, C, or D. Reply with one letter only.\nTicket: Why was there a fee when I withdrew cash?","answer":"C","max_tokens":1}
+{"id":"rate","group":"routing","prompt":"Route this support ticket to internal queue A, B, C, or D. Reply with one letter only.\nTicket: Where do I find the exchange rate?","answer":"D","max_tokens":1}
+{"id":"planet","group":"knowledge","prompt":"Which is a planet? A. Europa B. Mars C. Pluto's moon Charon D. The Sun. Answer only the letter.","answer":"B","max_tokens":1}
+{"id":"math","group":"arithmetic","prompt":"What is 6 times 7? Return only the number.","answer":"42","max_tokens":4}
+{"id":"explain","group":"open","prompt":"What causes a solar eclipse? Explain in one sentence.","contains":"moon","max_tokens":48}

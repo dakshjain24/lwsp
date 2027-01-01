@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+
+      - name: Install dev dependencies
+        run: uv sync --group dev
+
+      - name: Lint with ruff
+        run: uv run --group dev ruff check src/ tests/ examples/
+
+      - name: Run tests
+        run: uv run --group dev pytest -v
+
+  wheel:
+    name: Wheel build & smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Build wheel
+        run: uv build --wheel
+
+      - name: Smoke test wheel in isolated venv
+        run: |
+          set -euo pipefail
+          WHEEL="$(ls dist/*.whl | head -n 1)"
+          SMOKE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SMOKE_DIR"' EXIT
+
+          uv venv "$SMOKE_DIR/venv"
+          uv pip install --python "$SMOKE_DIR/venv/bin/python" "$WHEEL"
+
+          cd "$SMOKE_DIR"
+          "$SMOKE_DIR/venv/bin/lwsp" --version
+          "$SMOKE_DIR/venv/bin/lwsp" --help
+          "$SMOKE_DIR/venv/bin/lwsp" init
+          "$SMOKE_DIR/venv/bin/lwsp" config
+
+          "$SMOKE_DIR/venv/bin/python" - <<'PY'
+          from pathlib import Path
+          import lwsp
+
+          pkg_dir = Path(lwsp.__file__).resolve().parent
+          for rel in ("starter.toml", "compute/bootstrap.sh", "server/static/control.html", "server/static/chat.html"):
+              p = pkg_dir / rel
+              assert p.is_file() and p.stat().st_size > 0, f"Missing packaged asset: {p}"
+          print(f"Verified packaged assets in {pkg_dir}")
+          PY
+
+  docs:
+    name: Build Docusaurus docs
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install and build docs
+        run: npm ci && npm run build

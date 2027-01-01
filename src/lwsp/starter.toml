@@ -1,0 +1,28 @@
+# Settings for `lwsp up`. Flags win over the profile, and the profile wins over [defaults].
+# Every setting: `lwsp up --help`. Check the result without starting anything: `lwsp config`.
+
+[defaults]
+profile = "demo"   # used when you run `lwsp up` without a model or --profile
+agent = "claude"   # or "codex", "agy", "opencode"
+
+# A small model on a cheap GPU, to try things out
+[profiles.demo]
+model = "Qwen/Qwen3-4B-Instruct-2507"
+compute = { provider = "modal", gpu = "L4" }
+inference = { engine = "vllm" }
+
+# A larger model with more room
+[profiles.remote]
+model = "Qwen/Qwen3-8B"
+
+[profiles.remote.compute]
+provider = "daytona"
+gpu = "H100"
+cpu = 8
+memory = 64
+disk = 100
+ttl = 60           # minutes
+
+[profiles.remote.inference]
+engine = "sglang"
+lora_slots = 2     # serve two versions as LoRAs next to the live one

@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <!-- Replies come from a model under edit, so the page can only talk to its own server. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'" />
+  <title>lwsp chat</title>
+  <style>
+    :root { --bg:#0b1120; --panel:#111827; --border:#263248; --text:#e2e8f0; --muted:#94a3b8; --accent:#0284c7; --mono:ui-monospace,SFMono-Regular,Menlo,monospace; }
+    * { box-sizing:border-box; }
+    body { margin:0; height:100vh; display:flex; flex-direction:column; background:var(--bg); color:var(--text); font:15px/1.55 system-ui,-apple-system,sans-serif; }
+    header { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:9px 16px; background:var(--panel); border-bottom:1px solid var(--border); font-size:13px; }
+    header a { color:#38bdf8; text-decoration:none; }
+    .grow { flex:1; }
+    button, select, textarea, input { font:inherit; color:var(--text); background:#1e293b; border:1px solid #334155; border-radius:7px; }
+    button { padding:4px 11px; cursor:pointer; }
+    button:hover { background:#334155; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    button.primary { background:var(--accent); border-color:#0ea5e9; }
+    select { padding:4px 8px; }
+    label { display:inline-flex; gap:6px; align-items:center; }
+    #settings { display:none; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--border); font-size:13px; }
+    #settings textarea { flex:1; padding:7px 9px; resize:vertical; }
+    #auth { display:none; gap:8px; align-items:center; justify-content:center; padding:10px; background:#172554; }
+    #auth input { padding:5px 9px; width:280px; }
+    #turns { flex:1; overflow-y:auto; padding:18px 16px; }
+    .turn { max-width:860px; margin:0 auto 20px; }
+    .turn.wide { max-width:none; }
+    .user { width:fit-content; max-width:80%; margin:0 0 12px auto; padding:8px 13px; border-radius:12px; background:#1e3a5f; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .replies { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(290px,1fr); gap:12px; overflow-x:auto; }
+    .reply { min-width:0; padding:10px 14px; border:1px solid var(--border); border-radius:12px; background:var(--panel); }
+    .head { display:flex; gap:8px; align-items:center; margin-bottom:6px; font-size:12px; color:var(--muted); }
+    .version { padding:1px 7px; border-radius:5px; background:#1e3a8a; color:#bfdbfe; font-family:var(--mono); }
+    .head button { margin-left:auto; padding:1px 8px; font-size:12px; }
+    .text { white-space:pre-wrap; overflow-wrap:anywhere; }
+    .text pre { margin:8px 0; padding:9px 11px; overflow-x:auto; background:#060a14; border-radius:7px; font:13px/1.5 var(--mono); }
+    .text code { padding:1px 4px; background:#060a14; border-radius:4px; font:13px var(--mono); }
+    details { margin-bottom:8px; color:var(--muted); font-size:13px; white-space:pre-wrap; }
+    summary { cursor:pointer; }
+    .error { color:#fca5a5; }
+    .notice { max-width:860px; margin:0 auto 20px; text-align:center; font-size:13px; color:#fcd34d; }
+    .empty { margin-top:18vh; text-align:center; color:var(--muted); }
+    form { display:flex; gap:8px; width:100%; max-width:892px; margin:0 auto; padding:10px 16px 14px; }
+    form textarea { flex:1; padding:9px 12px; resize:none; max-height:180px; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/control" title="Back to versions, logs and GPU use">← Control Plane</a>
+    <span id="model" title="The model being served" style="color:var(--muted)"></span>
+    <select id="version" title="The version that answers your next message. The live version comes first, then any LoRAs served next to it" aria-label="Version to chat with"></select>
+    <label id="compare-label" title="Send each message to every version being served, and show the answers side by side"><input id="compare" type="checkbox" /> Compare all</label>
+    <span class="grow"></span>
+    <span id="state" title="Whether the model is awake. If it is asleep, your next message wakes it" style="color:var(--muted)"></span>
+    <button id="freeze" type="button" title="Pauses the agent's changes to the live model until you unfreeze">Freeze Model</button>
+    <button id="settings-btn" type="button" title="System prompt and temperature">Settings</button>
+    <button id="clear" type="button" title="Start a new conversation. The server's chat log is kept">Clear</button>
+  </header>
+  <div id="auth">
+    <span>API key required:</span>
+    <input id="key" type="password" placeholder="Enter LWSP_API_KEY" autocomplete="off" />
+    <button id="key-btn" type="button">Sign In</button>
+  </div>
+  <div id="settings">
+    <textarea id="system" title="Instructions sent before every conversation" rows="2" placeholder="System prompt (optional)"></textarea>
+    <label title="How random the replies are. 0 gives almost the same answer each time, which is best for comparing versions">Temperature <input id="temperature" type="number" min="0" max="2" step="0.1" placeholder="default" style="width:80px;padding:4px 7px;" /></label>
+  </div>
+  <div id="turns"><div class="empty">Pick a version and send a message. Turn on <b>Compare all</b> to see every version's answer side by side.</div></div>
+  <form id="form">
+    <textarea id="input" rows="1" placeholder="Send a message (Shift+Enter for a new line)"></textarea>
+    <button id="send" class="primary" type="submit">Send</button>
+  </form>
+  <script>
+    const $ = id => document.getElementById(id);
+    const KEY = "lwsp_api_key";
+    const empty = $("turns").firstElementChild;
+    let status = null;
+    let turns = [];      // [{user, replies: [{model, ref, label, text, thinking, error, note}]}]
+    let merged = null;   // the merged version when we last looked
+    let running = null;  // AbortController while replies are being written
+
+    const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch (e) { return null; } };
+    const auth = extra => Object.assign({}, extra, store(KEY) ? {"Authorization": "Bearer " + store(KEY)} : {});
+    function el(tag, cls, text) {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text !== undefined) e.textContent = text;
+      return e;
+    }
+
+    (function takeKeyFromUrl() {
+      const u = new URL(window.location.href);
+      const hp = new URLSearchParams(u.hash.slice(1));
+      const key = (hp.get("api_key") || u.searchParams.get("api_key") || "").trim();
+      if (!key) return;
+      store(KEY, key);
+      hp.delete("api_key");
+      u.searchParams.delete("api_key");
+      u.hash = hp.toString();
+      window.history.replaceState({}, "", u.toString());
+    })();
+
+    // ---- What is being served ----
+
+    function labelOf(ref) {
+      const tags = Object.entries(status ? status.tags : {}).filter(([, id]) => "#" + id === ref).map(([tag]) => tag);
+      return [ref, ...tags].join(" ");
+    }
+
+    const refOf = model => model.startsWith("#") ? model.split(" ")[0] : model;  // tags can change, the number can't
+    const gone = option => option.dataset.gone === "1";
+
+    function notice(text) {
+      const box = el("div", "notice", text);
+      keepAtBottom(() => $("turns").append(box));
+    }
+
+    async function refresh() {
+      let r, m;
+      try {
+        [r, m] = await Promise.all(["/lwsp/status", "/human/v1/models"].map(url => fetch(url, {headers: auth()})));
+      } catch (e) {
+        $("state").textContent = "server unreachable";
+        return;
+      }
+      $("auth").style.display = r.status === 401 ? "flex" : "none";
+      if (!r.ok || !m.ok) return;
+      status = await r.json();
+      const models = (await m.json()).data.map(x => x.id);  // the merged version, then the LoRAs
+      const list = $("version");
+      const chosen = list.value || new URLSearchParams(window.location.search).get("model") || "";
+      const options = models.map(id => new Option(id.startsWith("#") ? `${id} (LoRA)` : `${labelOf(status.active_ref)} (merged)`, id));
+      let pick = options.find(o => refOf(o.value) === refOf(chosen)) || options[0];
+      if (chosen.startsWith("#") && pick === options[0] && refOf(chosen) !== status.active_ref) {
+        // Its LoRA was replaced. Stay on it, so the chat never carries on with another version unnoticed.
+        pick = new Option(`${chosen} (no longer served)`, chosen);
+        pick.dataset.gone = "1";
+        options.push(pick);
+      }
+      if (options.map(o => o.text + o.value).join() !== [...list.options].map(o => o.text + o.value).join()) {
+        list.replaceChildren(...options);
+        list.value = pick.value;
+      }
+      if (merged && merged !== status.active_ref && turns.length && ($("compare").checked || !pick.value.startsWith("#"))) {
+        notice(`The merged version is now ${labelOf(status.active_ref)} (was ${labelOf(merged)}).`);
+      }
+      merged = status.active_ref;
+      $("compare-label").style.display = models.length > 1 ? "" : "none";
+      if (models.length < 2) $("compare").checked = false;
+      list.disabled = $("compare").checked;
+      $("model").textContent = status.model_id;
+      $("state").textContent = status.frozen ? "frozen" : status.engine_state;
+      $("freeze").textContent = status.frozen ? "Unfreeze & Resume LWSP" : "Freeze Model";
+      $("freeze").title = status.frozen
+        ? "Let the agent change the live model again"
+        : "Pauses the agent's changes to the live model until you unfreeze";
+    }
+
+    // ---- Showing replies. Text is only ever added as text, never as HTML. ----
+
+    function inline(parent, text) {
+      for (const part of text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
+        if (/^`.+`$/.test(part)) parent.append(el("code", "", part.slice(1, -1)));
+        else if (/^\*\*.+\*\*$/.test(part)) parent.append(el("b", "", part.slice(2, -2)));
+        else parent.append(part);
+      }
+    }
+
+    function formatted(text) {
+      const box = el("div", "text");
+      text.split(/^[ \t]*```/m).forEach((part, i) => {
+        if (i % 2) box.append(el("pre", "", part.replace(/^[^\n]*\n/, "").trimEnd()));
+        else inline(box, i ? part.replace(/^\n/, "") : part);
+      });
+      return box;
+    }
+
+    // Some models write their reasoning into the reply, between <think> tags.
+    function splitThinking(reply) {
+      const m = reply.text.match(/^\s*<think>([\s\S]*?)(?:<\/think>\s*|$)([\s\S]*)$/);
+      return m ? [(reply.thinking + m[1]).trim(), m[2]] : [reply.thinking.trim(), reply.text];
+    }
+
+    function draw(reply) {
+      const box = reply.box;
+      const open = box.querySelector("details")?.open;
+      const [thinking, text] = splitThinking(reply);
+      const head = el("div", "head");
+      const version = el("span", "version", reply.label);
+      version.title = "The version that wrote this reply";
+      head.append(version, reply.note);
+      if (!running && turns.at(-1).replies.includes(reply)) {
+        const again = el("button", "", "Retry");
+        again.type = "button";
+        again.title = "Ask this version again. Replaces this reply";
+        again.onclick = async () => {
+          await refresh();
+          const now = [...$("version").options].find(o => !gone(o) && refOf(o.value) === refOf(reply.model));
+          if (!now) return notice(`${reply.label} is no longer served, so it can't answer again.`);
+          reply.model = now.value;
+          if (!running) run(turns.at(-1), [reply]);
+        };
+        head.append(again);
+      }
+      box.replaceChildren(head);
+      if (thinking) {
+        const d = el("details");
+        d.open = !!open;
+        d.append(el("summary", "", "Thinking"), thinking);
+        box.append(d);
+      }
+      if (text || !reply.error) box.append(formatted(text || (reply.done ? "(empty reply)" : "…")));
+      if (reply.error) box.append(el("div", "error", reply.error));
+    }
+
+    function keepAtBottom(change) {
+      const t = $("turns");
+      const near = t.scrollHeight - t.scrollTop - t.clientHeight < 80;
+      change();
+      if (near) t.scrollTop = t.scrollHeight;
+    }
+
+    // ---- Asking ----
+
+    // Each version sees its own earlier replies, and another version's only for turns it didn't answer.
+    function conversation(turn, reply) {
+      const messages = $("system").value.trim() ? [{role: "system", content: $("system").value.trim()}] : [];
+      for (const t of turns) {
+        messages.push({role: "user", content: t.user});
+        if (t === turn) break;
+        const good = t.replies.filter(r => !r.error && splitThinking(r)[1]);
+        const own = good.find(r => refOf(r.model) === refOf(reply.model)) || good[0];
+        if (own) messages.push({role: "assistant", content: splitThinking(own)[1]});
+        else messages.pop();  // nobody answered it
+      }
+      return messages;
+    }
+
+    async function ask(turn, reply, signal) {
+      Object.assign(reply, {text: "", thinking: "", error: "", note: "", done: false});
+      draw(reply);
+      const body = {model: reply.model, messages: conversation(turn, reply), stream: true};
+      if ($("temperature").value !== "") body.temperature = Number($("temperature").value);
+      const started = performance.now();
+      let drawing = 0;
+      try {
+        const r = await fetch("/human/v1/chat/completions", {
+          method: "POST", headers: auth({"Content-Type": "application/json"}), body: JSON.stringify(body), signal,
+        });
+        if (r.status === 401) $("auth").style.display = "flex";
+        if (!r.ok) {
+          const text = await r.text();
+          let why = text;
+          try { const d = JSON.parse(text); why = d.detail || (d.error && d.error.message) || d.message || text; } catch (e) {}
+          throw new Error(typeof why === "string" ? why : JSON.stringify(why));
+        }
+        const ref = r.headers.get("X-LWSP-Snapshot");  // the version that is really answering
+        if (ref) reply.label = labelOf(ref);
+        const add = choice => {
+          const d = choice.delta || choice.message || {};
+          reply.text += d.content || "";
+          reply.thinking += d.reasoning_content || d.reasoning || "";
+          if (choice.finish_reason === "length") reply.note = "cut off at the length limit";
+        };
+        if ((r.headers.get("content-type") || "").includes("json")) {
+          add((await r.json()).choices[0]);
+        } else {
+          const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+          let rest = "";
+          for (;;) {
+            const {value, done} = await reader.read();
+            if (done) break;
+            const lines = (rest + value).split("\n");
+            rest = lines.pop();
+            for (const line of lines) {
+              const data = line.startsWith("data:") ? line.slice(5).trim() : "";
+              if (!data || data === "[DONE]") continue;
+              const event = JSON.parse(data);
+              if (event.error) throw new Error(event.error.message || JSON.stringify(event.error));
+              if (event.choices && event.choices[0]) add(event.choices[0]);
+            }
+            if (!drawing) drawing = requestAnimationFrame(() => { drawing = 0; keepAtBottom(() => draw(reply)); });
+          }
+        }
+        reply.note = [((performance.now() - started) / 1000).toFixed(1) + " s", reply.note].filter(Boolean).join(" · ");
+      } catch (e) {
+        if (e.name === "AbortError") reply.note = "stopped";
+        else reply.error = e.message || String(e);
+      }
+      cancelAnimationFrame(drawing);
+      reply.done = true;
+      keepAtBottom(() => draw(reply));
+    }
+
+    async function run(turn, replies) {
+      running = new AbortController();
+      $("send").textContent = "Stop";
+      $("clear").disabled = true;
+      turns.forEach(t => t.replies.forEach(draw));  // hides Retry while running
+      await Promise.all(replies.map(r => ask(turn, r, running.signal)));
+      running = null;
+      $("send").textContent = "Send";
+      $("clear").disabled = false;
+      keepAtBottom(() => turn.replies.forEach(draw));
+    }
+
+    $("form").onsubmit = async e => {
+      e.preventDefault();
+      if (running) return running.abort();
+      await refresh();  // the agent may have changed what is served since the last look
+      if (running) return;
+      const text = $("input").value.trim();
+      if (!text || !$("version").options.length) return;
+      const picked = [...$("version").options].filter(o => $("compare").checked ? !gone(o) : o.selected);
+      if (gone(picked[0])) return notice(`${picked[0].value} is no longer served. Pick another version to continue.`);
+      $("input").value = "";
+      $("input").style.height = "";
+      const turn = {user: text, replies: picked.map(o => ({model: o.value, label: o.text, text: "", thinking: "", error: "", note: "", done: false, box: el("div", "reply")}))};
+      if (empty.isConnected) $("turns").replaceChildren();
+      turns.push(turn);
+      const box = el("div", "turn" + (picked.length > 1 ? " wide" : ""));
+      const row = el("div", "replies");
+      row.append(...turn.replies.map(r => r.box));
+      box.append(el("div", "user", text), row);
+      $("turns").append(box);
+      $("turns").scrollTop = $("turns").scrollHeight;
+      run(turn, turn.replies);
+    };
+
+    $("input").onkeydown = e => {
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+      e.preventDefault();
+      if (!running) $("form").requestSubmit();
+    };
+    $("input").oninput = () => { $("input").style.height = ""; $("input").style.height = $("input").scrollHeight + 2 + "px"; };
+    $("clear").onclick = () => { turns = []; $("turns").replaceChildren(empty); };
+    $("compare").onchange = () => { $("version").disabled = $("compare").checked; };
+    $("settings-btn").onclick = () => { $("settings").style.display = $("settings").style.display === "flex" ? "none" : "flex"; };
+    $("system").value = store("lwsp_chat_system") || "";
+    $("system").onchange = () => store("lwsp_chat_system", $("system").value);
+    $("freeze").onclick = async () => {
+      if (!status) return;
+      await fetch("/lwsp/freeze", {
+        method: "POST", headers: auth({"Content-Type": "application/json"}),
+        body: JSON.stringify({frozen: !status.frozen, reason: "human chat testing"}),
+      });
+      refresh();
+    };
+    $("key-btn").onclick = () => { store(KEY, $("key").value.trim()); $("key").value = ""; refresh(); };
+
+    refresh();
+    setInterval(refresh, 3000);
+    $("input").focus();
+  </script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560" font-family="Helvetica, Arial, sans-serif" role="img" aria-label="On the GPU machine, the coding agent edits and serves versions through the control plane, which swaps weights in the inference engine and passes requests and answers through. PyTorch takes turns with the engine on the GPU. You, your tests and other agents connect to the control plane over HTTPS.">
+<defs><marker id="a2563EB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2563EB"/></marker><marker id="aD97706" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#D97706"/></marker><marker id="a0D9488" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0D9488"/></marker><marker id="a7C3AED" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7C3AED"/></marker><marker id="a1E293B" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1E293B"/></marker><marker id="a64748B" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#64748B"/></marker></defs>
+<rect x="1" y="1" width="1278" height="558" rx="18" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2"/>
+<rect x="24" y="24" width="872" height="512" rx="18" fill="#F8FAFC" stroke="#64748B" stroke-width="1.8" stroke-dasharray="7 5"/>
+<text x="48" y="54" font-size="16" font-weight="700" fill="#475569" text-anchor="start">GPU machine (Modal, Daytona or your own)</text>
+<rect x="48" y="74" width="310" height="190" rx="14" fill="#EFF6FF" stroke="#2563EB" stroke-width="2"/>
+<text x="203.0" y="108" font-size="18" font-weight="700" fill="#1D4ED8" text-anchor="middle">Coding agent</text>
+<text x="203.0" y="166.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">Claude Code, Codex or any command</text>
+<text x="203.0" y="190.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">writes ordinary Python</text>
+<text x="203.0" y="214.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">import lwsp</text>
+<rect x="48" y="326" width="310" height="190" rx="14" fill="#FFFBEB" stroke="#D97706" stroke-width="2"/>
+<text x="203.0" y="360" font-size="18" font-weight="700" fill="#B45309" text-anchor="middle">PyTorch, when needed</text>
+<text x="203.0" y="418.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">lwsp.load_hf()</text>
+<text x="203.0" y="442.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">activations, hooks and gradients</text>
+<text x="203.0" y="466.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">on the same version</text>
+<rect x="500" y="74" width="372" height="190" rx="14" fill="#F0FDFA" stroke="#0D9488" stroke-width="2"/>
+<text x="686.0" y="108" font-size="18" font-weight="700" fill="#0F766E" text-anchor="middle">Control plane (:8000)</text>
+<text x="686.0" y="166.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">every edit saved as a version: #0, #1, best_v1</text>
+<text x="686.0" y="190.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">serve, compare, tag and freeze</text>
+<text x="686.0" y="214.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">OpenAI API, pinned to one version if you like</text>
+<rect x="500" y="326" width="372" height="190" rx="14" fill="#F5F3FF" stroke="#7C3AED" stroke-width="2"/>
+<text x="686.0" y="360" font-size="18" font-weight="700" fill="#6D28D9" text-anchor="middle">Inference engine</text>
+<text x="686.0" y="418.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">SGLang or vLLM</text>
+<text x="686.0" y="442.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">stays loaded while weights change</text>
+<text x="686.0" y="466.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">several versions at once with LoRA slots</text>
+<rect x="1010" y="74" width="246" height="190" rx="14" fill="#FFFFFF" stroke="#1E293B" stroke-width="2"/>
+<text x="1133.0" y="108" font-size="18" font-weight="700" fill="#1E293B" text-anchor="middle">You</text>
+<text x="1133.0" y="178.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">terminal: lwsp up, attach, stop</text>
+<text x="1133.0" y="202.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">browser: watch, switch, chat</text>
+<rect x="1010" y="326" width="246" height="190" rx="14" fill="#FFFFFF" stroke="#1E293B" stroke-width="2"/>
+<text x="1133.0" y="360" font-size="18" font-weight="700" fill="#1E293B" text-anchor="middle">Tests and other agents</text>
+<text x="1133.0" y="430.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">any OpenAI client, Harbor,</text>
+<text x="1133.0" y="454.0" font-size="15" font-weight="400" fill="#334155" text-anchor="middle">your own evaluations</text>
+<path d="M360 169L496 169" stroke="#2563EB" stroke-width="2.2" fill="none" marker-end="url(#a2563EB)"/>
+<text x="429" y="140" font-size="14" font-weight="700" fill="#2563EB" text-anchor="middle">edit, serve</text>
+<text x="429" y="196" font-size="14" font-weight="700" fill="#2563EB" text-anchor="middle">ask /v1</text>
+<path d="M203 266L203 322" stroke="#D97706" stroke-width="2.2" fill="none" marker-end="url(#aD97706)"/>
+<text x="217" y="300" font-size="14" font-weight="700" fill="#D97706" text-anchor="start">runs a script</text>
+<path d="M362 421L496 421" stroke="#64748B" stroke-width="2.2" fill="none" marker-end="url(#a64748B)" marker-start="url(#a64748B)"/>
+<text x="429" y="390" font-size="14" font-weight="700" fill="#64748B" text-anchor="middle">take turns</text>
+<text x="429" y="450" font-size="14" font-weight="700" fill="#64748B" text-anchor="middle">on the GPU</text>
+<path d="M610 266L610 322" stroke="#0D9488" stroke-width="2.2" fill="none" marker-end="url(#a0D9488)"/>
+<text x="598" y="300" font-size="14" font-weight="700" fill="#0D9488" text-anchor="end">swap weights</text>
+<path d="M762 268L762 322" stroke="#7C3AED" stroke-width="2.2" fill="none" marker-end="url(#a7C3AED)" marker-start="url(#a7C3AED)"/>
+<text x="776" y="291" font-size="14" font-weight="700" fill="#7C3AED" text-anchor="start">requests</text>
+<text x="776" y="309" font-size="14" font-weight="700" fill="#7C3AED" text-anchor="start">+ answers</text>
+<path d="M1006 169L876 169" stroke="#1E293B" stroke-width="2.2" fill="none" marker-end="url(#a1E293B)" marker-start="url(#a1E293B)"/>
+<path d="M1006 380L876 236" stroke="#1E293B" stroke-width="2.2" fill="none" marker-end="url(#a1E293B)" marker-start="url(#a1E293B)"/>
+<text x="962" y="290" font-size="14" font-weight="700" fill="#1E293B" text-anchor="start">OpenAI API</text>
+<text x="962" y="308" font-size="14" font-weight="700" fill="#1E293B" text-anchor="start">/v1, /ref/.../v1</text>
+<text x="953" y="132" font-size="14" font-weight="700" fill="#1E293B" text-anchor="middle">HTTPS</text>
+<text x="953" y="150" font-size="14" font-weight="700" fill="#1E293B" text-anchor="middle">+ key</text>
+</svg>

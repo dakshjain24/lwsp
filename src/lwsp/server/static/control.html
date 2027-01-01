@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>lwsp · Control Plane</title>
+  <style>
+    :root {
+      --bg: #0b1120; --panel: #111827; --panel2: #1e293b; --border: #263248;
+      --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8;
+      --green: #22c55e; --amber: #f59e0b; --blue: #3b82f6; --red: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 14px 22px; background: var(--panel); border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+      border-radius: 999px; font-family: var(--mono); font-size: 12px; font-weight: 600;
+      background: var(--panel2); border: 1px solid var(--border);
+    }
+    .pill.awake { background: #052e16; border-color: #166534; color: #86efac; }
+    .pill.asleep { background: #451a03; border-color: #92400e; color: #fcd34d; }
+    .pill.updating { background: #1e1b4b; border-color: #6366f1; color: #c7d2fe; }
+    .pill.error { background: #450a0a; border-color: #dc2626; color: #fca5a5; }
+    .pill.frozen { background: #172554; border-color: #1d4ed8; color: #93c5fd; }
+    .pill.ckpt { background: #0f172a; border-color: #38bdf8; color: #7dd3fc; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    button, a.btn {
+      cursor: pointer; border: 1px solid var(--border); background: var(--panel2); color: var(--text);
+      padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 13px;
+      text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover, a.btn:hover { background: #334155; }
+    button.primary, a.btn.primary { background: #0284c7; border-color: #0ea5e9; color: #fff; }
+    button.primary:hover, a.btn.primary:hover { background: #0369a1; }
+    button.freeze { background: #1d4ed8; border-color: #3b82f6; color: #fff; }
+    button.freeze:hover { background: #1e40af; }
+    button.unfreeze { background: #b45309; border-color: #f59e0b; color: #fff; }
+    button.unfreeze:hover { background: #92400e; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.sm { padding: 4px 9px; font-size: 12px; border-radius: 6px; }
+    main { max-width: 1360px; margin: 18px auto; padding: 0 18px; display: grid; gap: 16px; }
+    .grid { display: grid; grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr); gap: 16px; }
+    @media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      overflow: hidden; display: flex; flex-direction: column;
+    }
+    .card-hd {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 11px 15px; border-bottom: 1px solid var(--border); background: #0f172a;
+    }
+    .card-hd h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .card-bd { padding: 14px 15px; overflow: auto; }
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #1e293b; }
+    th { color: var(--muted); font-weight: 600; }
+    th[title], h2[title], .pill[title], .tag[title] { cursor: help; }
+    tr.active-row { background: rgba(56, 189, 248, 0.09); }
+    .hist { padding: 0 8px 0 4px; white-space: nowrap; }
+    .hist > div { display: flex; align-items: center; gap: 6px; height: 42px; }
+    .hist svg { display: block; overflow: visible; flex-shrink: 0; }
+    .note { max-width: 0; width: 99%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tag.live { background: #14532d; color: #bbf7d0; }
+    .tag { display: inline-block; padding: 1px 6px; border-radius: 4px; background: #1e3a8a; color: #bfdbfe; font-size: 11px; margin-right: 4px; }
+    .vram-bar-wrap { background: #1e293b; height: 10px; border-radius: 999px; overflow: hidden; margin: 8px 0; }
+    .vram-bar { height: 100%; background: linear-gradient(90deg, #0ea5e9, #6366f1); transition: width 0.3s; }
+    .logs {
+      font-family: var(--mono); font-size: 12px; line-height: 1.55; max-height: 290px; overflow-y: auto;
+      background: #060a14; padding: 10px 12px; border-radius: 6px;
+    }
+    .log-line { display: flex; gap: 10px; padding: 2px 0; border-bottom: 1px solid rgba(30,41,59,0.4); }
+    .log-ts { color: #64748b; flex-shrink: 0; }
+    .log-kind { width: 98px; flex-shrink: 0; font-weight: 700; color: #38bdf8; }
+    .log-kind.freeze, .log-kind.freeze_wait { color: #93c5fd; }
+    .log-kind.checkpoint, .log-kind.serve { color: #4ade80; }
+    .log-kind.sleep, .log-kind.wake { color: #fbbf24; }
+    .log-kind.human_probe { color: #f472b6; }
+    .muted { color: var(--muted); }
+    .banner {
+      display: none; padding: 10px 16px; background: #172554; border: 1px solid #1d4ed8;
+      border-radius: 8px; color: #dbeafe; align-items: center; justify-content: space-between;
+    }
+    .banner.show { display: flex; }
+    .auth-overlay {
+      display: none; position: fixed; inset: 0; z-index: 1000;
+      background: rgba(6, 10, 20, 0.85); align-items: center; justify-content: center; padding: 16px;
+    }
+    .auth-overlay.show { display: flex; }
+    .auth-card {
+      width: 100%; max-width: 420px; background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .auth-card h2 { margin: 0; font-size: 16px; }
+    .auth-card input {
+      width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #334155;
+      background: #0b1120; color: var(--text); font-family: var(--mono); font-size: 13px;
+    }
+    .auth-err { color: #fca5a5; font-size: 12px; min-height: 16px; }
+  </style>
+</head>
+<body>
+  <div id="auth-overlay" class="auth-overlay" role="dialog" aria-modal="true">
+    <form id="auth-form" class="auth-card">
+      <h2>Control Plane Authentication</h2>
+      <div class="muted" style="font-size:13px;">This server requires a <code>LWSP_API_KEY</code> bearer token.</div>
+      <input id="auth-input" type="password" placeholder="Enter LWSP_API_KEY" autocomplete="off" required />
+      <div id="auth-err" class="auth-err"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="submit" class="primary">Sign In</button>
+      </div>
+    </form>
+  </div>
+  <header>
+    <div class="brand">
+      <h1>lwsp</h1>
+      <span id="model-pill" class="pill" title="The model, and the engine running it">loading...</span>
+      <span id="ckpt-pill" class="pill ckpt" title="What is being served: the live version, then any LoRAs next to it">#0</span>
+      <span id="state-pill" class="pill">...</span>
+      <span id="churn-pill" class="pill" style="display:none;" title="How often the model has slept, and the total time spent going to sleep and waking up"></span>
+    </div>
+    <div class="actions">
+      <button id="freeze-btn" class="freeze" onclick="toggleFreeze()" title="Pauses the agent's changes to the live model until you unfreeze">Freeze Model</button>
+      <button id="chat-btn" class="primary" title="Chat with the versions being served. The agent keeps working" onclick="openChatWith(currentStatus && currentStatus.active_ref)">Chat ↗</button>
+      <button class="sm" onclick="sleepOrWake()" id="sleep-btn">Sleep GPU</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="freeze-banner" class="banner">
+      <div><strong>Model Frozen</strong> — Agent weight edits &amp; sleep calls are safely paused while you test <span id="banner-ref">#0</span>.</div>
+      <button class="unfreeze sm" onclick="toggleFreeze()" title="Let the agent change the live model again">Unfreeze &amp; Resume LWSP</button>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <div class="card-hd">
+          <h2 title="Every saved version of the model, newest first. Lines join each version to the one it was built from">Versions <span id="slots" title="How many versions can be served as LoRAs at once, next to the live one. Set with --lora-slots at launch" style="text-transform:none;letter-spacing:0;"></span></h2>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <label style="font-size:12px;color:var(--muted);cursor:pointer;" title="Hide versions without a tag">
+              <input type="checkbox" id="tagged-only" onchange="renderCheckpoints()" /> Tagged only
+            </label>
+            <button class="sm" onclick="pruneCheckpoints()" title="Delete versions that have no tag and are not being served. Asks first">Prune</button>
+            <button class="sm" onclick="downloadFile('/lwsp/download/repo', 'lwsp_repo.tar.gz')" title="Download every version, your chat log and the agent's history. You can resume a session from it">Download Repo ↓</button>
+          </div>
+        </div>
+        <div class="card-bd" style="max-height:360px;">
+          <table>
+            <thead><tr><th title="Which version was built from which. The filled green dot is the live version. A dashed line skips versions that are hidden or deleted">History</th><th title="Names you or the agent gave it. Tagged versions are never pruned">Tags</th><th title="How many weight tensors differ from the base model">Tensors</th><th title="What the agent or you wrote about it when saving">Note</th><th></th></tr></thead>
+            <tbody id="ckpt-tbody"><tr><td colspan="5" class="muted">Loading...</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-hd">
+          <h2 title="GPU memory in use, and how the live version differs from the base model">GPU VRAM &amp; Live Weight Diff</h2>
+          <span id="vram-text" class="muted" style="font-family:var(--mono);font-size:12px;"></span>
+        </div>
+        <div class="card-bd" style="max-height:360px;">
+          <div id="gpu-box">
+            <div class="vram-bar-wrap"><div id="vram-bar" class="vram-bar" style="width:0%"></div></div>
+            <div id="gpu-procs" class="muted" style="font-family:var(--mono);font-size:11px;margin-bottom:12px;"></div>
+          </div>
+          <table>
+            <thead><tr><th title="The weight tensor that was changed">Parameter</th><th title="How the change is stored: dense (every value), row_sparse (some rows), low_rank (like a LoRA) or raw (exact stored values)">Kind</th><th title="Overall size of the change (Frobenius norm)">‖Δ‖<sub>F</sub></th><th title="Size of the change compared with the original tensor">Rel</th><th title="The largest change to any single value">Max |Δ|</th></tr></thead>
+            <tbody id="diff-tbody"><tr><td colspan="5" class="muted">Base model (no active edits)</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-hd">
+        <h2 title="Edits, version changes, sleeps, freezes and chats, as they happen">Live Control Plane &amp; Agent Logs</h2>
+        <span id="endpoint-info" class="muted" title="Point any OpenAI-compatible client here to use the live version" style="font-family:var(--mono);font-size:11px;"></span>
+      </div>
+      <div class="card-bd">
+        <div id="logs" class="logs"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let currentStatus = null;
+    let checkpointsData = [];
+    let busy = false;  // a change to what is served is running
+    let eventSource = null;
+    let authRequired = false;
+
+    const API_KEY_STORAGE = "lwsp_api_key";
+
+    // Capture #api_key=... (or legacy ?api_key=...) on load, persist to localStorage, and strip from URL.
+    (function bootstrapApiKeyFromUrl() {
+      try {
+        const u = new URL(window.location.href);
+        const hp = new URLSearchParams(u.hash ? u.hash.slice(1) : "");
+        const hk = hp.get("api_key");
+        const qk = u.searchParams.get("api_key");
+        const key = (hk || qk || "").trim();
+        if (key) {
+          localStorage.setItem(API_KEY_STORAGE, key);
+          if (hk !== null) {
+            hp.delete("api_key");
+            const rest = hp.toString();
+            u.hash = rest ? "#" + rest : "";
+          }
+          if (qk !== null) {
+            u.searchParams.delete("api_key");
+          }
+          window.history.replaceState({}, "", u.toString());
+        }
+      } catch (e) {}
+    })();
+
+    function getApiKey() {
+      try { return localStorage.getItem(API_KEY_STORAGE) || ""; } catch (e) { return ""; }
+    }
+
+    function setApiKey(key) {
+      try {
+        if (key) {
+          localStorage.setItem(API_KEY_STORAGE, key);
+        } else {
+          localStorage.removeItem(API_KEY_STORAGE);
+        }
+      } catch (e) {}
+    }
+
+    function showAuthPrompt(message) {
+      authRequired = true;
+      closeEvents();
+      document.getElementById("auth-err").textContent = message || "";
+      document.getElementById("auth-overlay").classList.add("show");
+      document.getElementById("auth-input").focus();
+    }
+
+    function hideAuthPrompt() {
+      authRequired = false;
+      document.getElementById("auth-err").textContent = "";
+      document.getElementById("auth-overlay").classList.remove("show");
+    }
+
+    async function lwspFetch(url, options) {
+      const opts = Object.assign({}, options || {});
+      const headers = Object.assign({}, opts.headers || {});
+      const key = getApiKey();
+      if (key) headers["Authorization"] = "Bearer " + key;
+      opts.headers = headers;
+      const resp = await fetch(url, opts);
+      if (resp.status === 401) {
+        const hadKey = Boolean(key);
+        setApiKey("");
+        showAuthPrompt(hadKey ? "Invalid API key. Please try again." : "");
+      }
+      return resp;
+    }
+
+    function closeEvents() {
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+    }
+
+    function connectEvents() {
+      closeEvents();
+      if (authRequired) return;
+      const key = getApiKey();
+      const url = key ? `/lwsp/events?api_key=${encodeURIComponent(key)}` : "/lwsp/events";
+      eventSource = new EventSource(url);
+      eventSource.onmessage = (m) => {
+        try {
+          const ev = JSON.parse(m.data);
+          appendLog(ev);
+          refreshAll();
+        } catch (e) {}
+      };
+    }
+
+    document.getElementById("auth-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const inp = document.getElementById("auth-input");
+      const key = inp.value.trim();
+      if (!key) return;
+      setApiKey(key);
+      const r = await lwspFetch("/lwsp/status");
+      if (r.ok) {
+        inp.value = "";
+        hideAuthPrompt();
+        connectEvents();
+        await refreshAll();
+      }
+    });
+
+    function esc(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    async function refreshAll() {
+      if (authRequired) return;
+      const [rSt, rCk] = await Promise.all([
+        lwspFetch("/lwsp/status"),
+        lwspFetch("/lwsp/checkpoints"),
+      ]);
+      if (!rSt.ok || !rCk.ok) return;
+      currentStatus = await rSt.json();
+      const ck = await rCk.json();
+      checkpointsData = ck.checkpoints || [];
+      renderStatus();
+      renderCheckpoints();
+      if (!eventSource && !authRequired) connectEvents();
+    }
+
+    const STATES = {
+      awake: "The model is on the GPU and answering requests",
+      asleep: "The model is in RAM, so the GPU is free. It wakes on the next request",
+      starting: "The engine is starting",
+      updating: "The served version is being changed. Requests wait until it's done",
+      error: "The engine failed and isn't answering. Run `lwsp logs` to see why. Saved checkpoints are safe, but the session must be restarted",
+    };
+
+    // Redraw only when something changed. Otherwise hover text would vanish at every refresh.
+    function setRows(tbody, html) {
+      if (tbody.drawn === html) return false;
+      tbody.drawn = html;
+      tbody.innerHTML = html;
+      return true;
+    }
+
+    function renderStatus() {
+      const st = currentStatus;
+      if (!st) return;
+      document.getElementById("model-pill").textContent = `${st.model_id} · ${st.engine}`;
+      const loras = st.serving.loras;
+      document.getElementById("ckpt-pill").textContent = st.active_ref + (loras.length ? ` + ${loras.join(", ")} as LoRA` : "");
+      document.getElementById("slots").textContent = st.lora_slots ? `· ${loras.length} of ${st.lora_slots} LoRA slots used` : "";
+      document.getElementById("banner-ref").textContent = st.active_ref;
+      document.getElementById("endpoint-info").textContent = `OpenAI API: ${location.origin}/v1`;
+
+      const statePill = document.getElementById("state-pill");
+      const freezeBtn = document.getElementById("freeze-btn");
+      const banner = document.getElementById("freeze-banner");
+      if (st.frozen) {
+        statePill.textContent = "FROZEN";
+        statePill.className = "pill frozen";
+        statePill.title = "The agent can't change the live model until you unfreeze";
+        freezeBtn.textContent = "Unfreeze & Resume LWSP";
+        freezeBtn.title = "Let the agent change the live model again";
+        freezeBtn.className = "unfreeze";
+        banner.classList.add("show");
+      } else {
+        statePill.textContent = st.engine_state.toUpperCase();
+        statePill.className = "pill " + st.engine_state;
+        statePill.title = STATES[st.engine_state] || "";
+        freezeBtn.textContent = "Freeze Model";
+        freezeBtn.title = "Pauses the agent's changes to the live model until you unfreeze";
+        freezeBtn.className = "freeze";
+        banner.classList.remove("show");
+      }
+
+      const sleepBtn = document.getElementById("sleep-btn");
+      const asleep = st.engine_state === "asleep";
+      sleepBtn.textContent = asleep ? "Wake GPU" : "Sleep GPU";
+      sleepBtn.title = asleep
+        ? "Move the model back onto the GPU. A chat or API request also does this"
+        : "Free the GPU for other work by moving the model to RAM. It wakes on the next request. LoRAs come back too";
+
+      const churnPill = document.getElementById("churn-pill");
+      const sc = st.sleep_count || 0;
+      const wc = st.wake_count || 0;
+      const totS = st.total_sleep_wake_s || 0;
+      if (sc > 0 || wc > 0) {
+        churnPill.style.display = "inline-flex";
+        churnPill.textContent = `Sleeps: ${sc} · ${totS.toFixed(1)}s`;
+        churnPill.className = (sc >= 3 || (sc >= 2 && totS >= 15)) ? "pill asleep" : "pill";
+      } else {
+        churnPill.style.display = "none";
+      }
+
+      if (st.gpu && st.gpu.available) {
+        const pct = Math.min(100, (st.gpu.used_mb / Math.max(st.gpu.total_mb, 1)) * 100);
+        document.getElementById("vram-bar").style.width = pct.toFixed(1) + "%";
+        document.getElementById("vram-text").textContent =
+          `${st.gpu.device_name} · ${(st.gpu.used_mb/1024).toFixed(1)} / ${(st.gpu.total_mb/1024).toFixed(1)} GB (${(st.gpu.free_mb/1024).toFixed(1)} GB free)`;
+        const procs = (st.gpu.processes || []).map(p => `PID ${p.pid} (${(p.used_mb/1024).toFixed(1)} GB)`).join(" · ");
+        document.getElementById("gpu-procs").textContent = procs || "No active GPU compute processes";
+      } else {
+        document.getElementById("vram-text").textContent = "GPU telemetry unavailable (CPU/mock mode)";
+        document.getElementById("gpu-procs").textContent = "";
+      }
+
+      const diffBody = document.getElementById("diff-tbody");
+      const touched = Object.values(st.touched_tensors || {});
+      if (!touched.length) {
+        setRows(diffBody, '<tr><td colspan="5" class="muted">Base model (0 modified tensors)</td></tr>');
+      } else {
+        setRows(diffBody, touched.map(t => `
+          <tr>
+            <td title="${esc(t.name)}">${esc(t.name)}</td>
+            <td>${esc(t.kind)}</td>
+            <td>${esc(t.frob_norm ?? "—")}</td>
+            <td>${t.rel_frob_norm != null ? esc((t.rel_frob_norm * 100).toFixed(2) + "%") : "—"}</td>
+            <td>${esc(t.max_abs ?? "—")}</td>
+          </tr>`).join(""));
+      }
+    }
+
+    // What can be done with a version: chat with it if it is live, or change how it is served.
+    function servingButtons(c, isActive, isLora) {
+      if (!currentStatus) return "";
+      const {serving, lora_slots: slots} = currentStatus;
+      const button = (act, label, title, off) =>
+        `<button class="sm" data-act="${act}" data-ref="${esc(c.ref)}" title="${esc(title)}" ${busy || off ? "disabled" : ""}>${label}</button> `;
+      const chat = button("chat", "Chat ↗", `Chat with ${c.ref}`);
+      if (isActive) return `<span class="tag live" title="Answers every request that doesn't ask for another version">live</span>` + chat;
+      const serve = button("serve", "Serve", `Make ${c.ref} the live version, in place of ${serving.live}`);
+      if (isLora) return '<span class="tag" title="Served next to the live version, at its own address">LoRA</span>' + chat + serve + button("remove", "Stop", `Stop serving ${c.ref}. It stays saved`);
+      const full = serving.loras.length >= slots;
+      return serve + (slots ? button("add", "+ LoRA", full ? "Every LoRA slot is in use. Stop one first" : `Serve ${c.ref} next to ${serving.live}, so you can compare them`, full) : "");
+    }
+
+    // Draws the history like `git log --graph`: one column per branch, newest version on top.
+    // Returns {id: {svg, gone}}, where `gone` names a parent that was deleted.
+    function drawHistory(rows) {
+      const W = 16, H = 43, MID = 21, COLORS = ["#38bdf8", "#f472b6", "#a78bfa", "#fbbf24", "#34d399", "#fb923c"];
+      const all = new Map(checkpointsData.map(c => [c.ref, c]));
+      const shown = new Set(rows.map(c => c.ref));
+      const x = col => col * W + 10;
+      const lanes = [];  // for each column, the version its line is heading down to
+      const out = {};
+      const drawn = rows.map(c => {
+        // The closest earlier version on screen. Deleted parents can't be followed, so those lines go to the base.
+        let to = c.parent, skipped = false, gone = null;
+        while (to && !shown.has(to)) {
+          skipped = true;
+          if (!all.has(to)) { gone = to; to = "#0"; break; }
+          to = all.get(to).parent;
+        }
+        let col = lanes.findIndex(l => l && l.to === c.ref);
+        const fresh = col < 0;
+        if (fresh) {
+          col = lanes.findIndex(l => !l);
+          if (col < 0) col = lanes.length;
+        }
+        const paths = [];
+        const line = (d, lane, color) =>
+          paths.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="2" ${lane.dashed ? 'stroke-dasharray="3 4"' : ""}/>`);
+        const color = i => COLORS[i % COLORS.length];
+        lanes.forEach((l, i) => {
+          if (!l) return;
+          if (l.to !== c.ref) return line(`M${x(i)} 0V${H}`, l, color(i));
+          line(i === col ? `M${x(i)} 0V${MID}` : `M${x(i)} 0C${x(i)} ${MID} ${x(i)} ${MID} ${x(col)} ${MID}`, l, color(i));
+          lanes[i] = null;
+        });
+        lanes[col] = to ? {to, dashed: skipped} : null;
+        if (to) line(`M${x(col)} ${MID}V${H}`, lanes[col], color(col));
+        const live = currentStatus && c.id === currentStatus.active_ckpt_id;
+        paths.push(`<circle cx="${x(col)}" cy="${MID}" r="5" fill="${live ? "#22c55e" : "#111827"}" stroke="${live ? "#22c55e" : color(col)}" stroke-width="2"/>`);
+        out[c.id] = {gone, paths};
+        return c;
+      });
+      const width = x(Math.max(lanes.length, 1) - 1) + 10;
+      drawn.forEach(c => { out[c.id].svg = `<svg width="${width}" height="${H}" aria-hidden="true">${out[c.id].paths.join("")}</svg>`; });
+      return out;
+    }
+
+    function renderCheckpoints() {
+      const tbody = document.getElementById("ckpt-tbody");
+      const taggedOnly = document.getElementById("tagged-only").checked;
+      const rows = taggedOnly ? checkpointsData.filter(c => c.id === 0 || (c.tags || []).length > 0) : checkpointsData;
+      if (!rows.length) {
+        setRows(tbody, '<tr><td colspan="5" class="muted">No matching versions</td></tr>');
+        return;
+      }
+      const history = drawHistory(rows);
+      const changed = setRows(tbody, rows.map(c => {
+        const isActive = currentStatus && c.id === currentStatus.active_ckpt_id;
+        const isLora = currentStatus && currentStatus.serving.loras.includes(c.ref);
+        const tags = (c.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join("");
+        const nTensors = Object.keys(c.touched_tensors || {}).length;
+        const dlBtn = c.id !== 0
+          ? `<button class="sm" data-download-ref="${esc(c.ref)}" style="padding:3px 7px;font-size:11px;margin-right:4px;" title="Download only what changed from the base, as a .safetensors file">Δ ↓</button>`
+          : "";
+        const tagBtn = `<button class="sm" data-tag-ref="${esc(c.ref)}" style="padding:3px 7px;font-size:11px;margin-right:4px;" title="Name this version, so you can refer to it by name and pruning keeps it">Tag</button>`;
+        return `
+          <tr class="${isActive ? "active-row" : ""}">
+            <td class="hist" title="${esc(c.parent ? `${c.ref} was built from ${c.parent}${history[c.id].gone === c.parent ? ", which was deleted" : ""}` : "The original model")}"><div>${history[c.id].svg}<strong>${esc(c.ref)}</strong></div></td>
+            <td style="white-space:nowrap;">${tags}</td>
+            <td>${nTensors}</td>
+            <td class="muted note" title="${esc(c.note || "")}">${esc(c.note || "")}</td>
+            <td style="text-align:right;white-space:nowrap;">
+              ${tagBtn}${dlBtn}${servingButtons(c, isActive, isLora)}
+            </td>
+          </tr>`;
+      }).join(""));
+      if (!changed) return;
+      tbody.querySelectorAll("button[data-act]").forEach(btn => {
+        btn.addEventListener("click", () => changeServing(btn.dataset.act, btn.dataset.ref));
+      });
+      tbody.querySelectorAll("button[data-tag-ref]").forEach(btn => {
+        btn.addEventListener("click", () => tagCheckpoint(btn.getAttribute("data-tag-ref")));
+      });
+      tbody.querySelectorAll("button[data-download-ref]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const ref = btn.getAttribute("data-download-ref");
+          const fname = `lwsp_ckpt_${String(ref || "").replace(/^#/, "").padStart(4, "0")}.safetensors`;
+          downloadFile(`/lwsp/download/delta?ref=${encodeURIComponent(ref)}`, fname);
+        });
+      });
+    }
+
+    async function tagCheckpoint(ref) {
+      const name = window.prompt(`Tag ${ref} as:`);
+      if (!name || !name.trim()) return;
+      const r = await lwspFetch("/lwsp/tag", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-LWSP-Human": "1"},
+        body: JSON.stringify({name: name.trim(), ref}),
+      });
+      if (!r.ok && r.status !== 401) alert("Tag failed: " + await r.text());
+      await refreshAll();
+    }
+
+    async function pruneCheckpoints() {
+      const activeId = currentStatus ? currentStatus.active_ckpt_id : 0;
+      const candidates = checkpointsData.filter(
+        c => c.id !== 0 && c.id !== activeId && !currentStatus.serving.loras.includes(c.ref) && (c.tags || []).length === 0
+      );
+      if (!candidates.length) {
+        alert("No untagged versions to prune, apart from those being served.");
+        return;
+      }
+      if (!window.confirm(`Delete ${candidates.length} untagged version(s)? (base, everything being served, and all tagged versions are kept)`)) {
+        return;
+      }
+      const r = await lwspFetch("/lwsp/prune", {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-LWSP-Human": "1"},
+        body: JSON.stringify({keep_refs: []}),
+      });
+      if (!r.ok && r.status !== 401) alert("Prune failed: " + await r.text());
+      await refreshAll();
+    }
+
+    async function downloadFile(url, fallbackName) {
+      const r = await lwspFetch(url);
+      if (!r.ok) {
+        if (r.status !== 401) alert("Download failed: " + await r.text());
+        return;
+      }
+      const blob = await r.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = fallbackName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+    }
+
+    async function toggleFreeze() {
+      if (!currentStatus) return;
+      await lwspFetch("/lwsp/freeze", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({frozen: !currentStatus.frozen, reason: "Control Plane toggle"}),
+      });
+      await refreshAll();
+    }
+
+    function openChatWith(ref) {
+      let model = currentStatus ? currentStatus.model_id : "";
+      if (currentStatus && currentStatus.serving.loras.includes(ref)) {
+        const tags = (checkpointsData.find(c => c.ref === ref) || {}).tags || [];
+        model = [ref, ...tags].join(" ");  // its name in the chat's model list
+      }
+      window.open("/chat?model=" + encodeURIComponent(model), "_blank", "noopener");
+    }
+
+    async function changeServing(act, ref) {
+      if (act === "chat") return openChatWith(ref);
+      let {live, loras} = currentStatus.serving;
+      loras = loras.filter(r => r !== ref);
+      if (act === "serve") live = ref;
+      if (act === "add") loras.push(ref);
+      busy = true;
+      renderCheckpoints();
+      try {
+        const r = await lwspFetch("/lwsp/serve", {
+          method: "POST",
+          headers: {"Content-Type": "application/json", "X-LWSP-Human": "1"},
+          body: JSON.stringify({live, loras}),
+        });
+        if (!r.ok && r.status !== 401) {
+          const text = await r.text();
+          let why = text;
+          try { why = JSON.parse(text).detail || text; } catch (e) {}
+          if (act === "serve" && loras.length) why += `\n\nTo serve ${ref} anyway, stop the LoRA it conflicts with first.`;
+          alert(why);
+        }
+      } finally {
+        busy = false;
+        await refreshAll();
+      }
+    }
+
+    async function sleepOrWake() {
+      if (!currentStatus) return;
+      const endpoint = currentStatus.engine_state === "asleep" ? "/lwsp/wake" : "/lwsp/sleep";
+      const r = await lwspFetch(endpoint, {
+        method: "POST",
+        headers: {"Content-Type": "application/json", "X-LWSP-Human": "1"},
+        body: JSON.stringify({}),
+      });
+      if (!r.ok && r.status !== 401) alert((await r.json().catch(() => ({}))).detail || "The server could not do this.");
+      await refreshAll();
+    }
+
+    function appendLog(ev) {
+      const el = document.getElementById("logs");
+      const div = document.createElement("div");
+      div.className = "log-line";
+      const t = new Date((ev.ts || Date.now()/1000) * 1000).toTimeString().slice(0, 8);
+      const tsSpan = document.createElement("span");
+      tsSpan.className = "log-ts";
+      tsSpan.textContent = t;
+      const kindSpan = document.createElement("span");
+      const safeKind = String(ev.kind || "").replace(/[^a-zA-Z0-9_-]/g, "");
+      kindSpan.className = "log-kind " + safeKind;
+      kindSpan.textContent = String(ev.kind || "");
+      const msgSpan = document.createElement("span");
+      msgSpan.textContent = String(ev.message || "");
+      div.append(tsSpan, kindSpan, msgSpan);
+      el.appendChild(div);
+      el.scrollTop = el.scrollHeight;
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 5000);
+  </script>
+</body>
+</html>
